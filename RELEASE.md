@@ -11,6 +11,25 @@ This code example demonstrates the use of the clutter localization and clusterin
 
 ## What's Changed?
 
+### 1.1.0 (public release)
+
+#### Add
+- JSON protocol module (`protocol.h`) for structured UART output; all startup messages and error prints now use `protocol_print_info` / `protocol_print_error`
+- Host command handling: `get_info` command returns firmware version, sensor information, and active zone configuration
+- `version.h` included for automatic firmware version extraction
+- `protocol_set_app_info`, `protocol_set_sensor_info`, and `protocol_set_zone_config` calls after initialization
+
+#### Change
+- Radar configuration header renamed from `indoor_presence_localization.h` to `presence_detection_localization.h`
+- Sensor initialized with explicit `power_mode` (`DEEP_SLEEP_MODE`) and `deep_sleep_after_calibration` (`true`) parameters
+- `deep_sleep_after_calibration` controls whether the sensor enters power down immediately after ADC calibration
+- `clutter_localization_init` now takes `&motion_detection` as its first argument
+- `dbscan_eps` field renamed to `dbscan_eps_m` in clustering configuration
+- Detection print condition updated: clustering results gated on `motion_detection.seq1_done && clustering.ulp_seq_done_flag`
+- Protocol handler called on every loop iteration to process incoming host commands
+- Default clutter localization threshold reduced from 20 to 10 for improved sensitivity
+- Clutter period reduced from 300 to 150 ticks; deactivation counter reduced from 1000 to 500 ticks
+
 ### 1.0.0 (public release)
 
 This is the initial release of the code example for using the clutter localization and clustering feature of the XENSIV&trade; BGT60CUTRxx Radar Sensor provided for ModusToolbox.

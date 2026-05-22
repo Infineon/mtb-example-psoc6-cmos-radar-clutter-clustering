@@ -31,13 +31,16 @@
 #include "cy_retarget_io.h"
 #include <stdbool.h>
 #include "common.h"
+#include "protocol.h"
 #include "radar_motion_detection.h"
 #include "radar_clutter_localization.h"
 #include "radar_clustering.h"
 #include "resource_map.h"
-#include "radar_config/indoor_presence_localization.h"
+#include "radar_config/presence_detection_localization.h"
+#include "xensiv_bgt60cutrxx.h"
 #include "xensiv_bgt60cutrxx_mtb.h"
 #include "xensiv_bgt60cutrxx_regs.h"
+#include "version.h"
 
 /*******************************************************************************
  * Macros
@@ -280,47 +283,48 @@ int main(void)
     // wait until UART is ready
     cyhal_system_delay_ms(5000);
 
-    // Transmit ANSI ESC sequence to clear terminal screen
-    printf("\x1b" "[2J" "\x1b" "[;H");   /* MISRA 4.1: Escape sequences are properly terminated */
-
-    printf("****************** "
-           "RADAR: Clutter Localization and Clustering Example "
-           "****************** \r\n\n");
-
-    printf("For more projects, "
-           "visit our code examples repositories:\r\n\n");
-
-    printf("https://github.com/Infineon/"
-           "Code-Examples-for-ModusToolbox-Software\r\n\n");
+    protocol_print_info("******************");
+    protocol_print_info("RADAR: Clutter Localization and Clustering Example");
+    protocol_print_info("******************");
+    protocol_print_info("For more projects, visit our code examples repositories:");
+    protocol_print_info("https://github.com/Infineon/Code-Examples-for-ModusToolbox-Software");
 
     int32_t result;
     result = xensiv_bgt60cutrxx_board_init();
     result |= xensiv_bgt60cutrxx_platform_open(&sensor.iface, &mcu_iface_config);
     if (XENSIV_BGT60CUTRXX_STATUS_OK != result)
     {
-        printf("Error initializing platform interfaces\n");
+        protocol_print_error("Error initializing platform interfaces");
         CY_ASSERT(0);
         return 1;
     }
 
     // Radar sensor initialization
-    result = xensiv_bgt60cutrxx_platform_init(&sensor, &mcu_iface_config, register_list, ARRAY_SIZE(register_list));
+    xensiv_bgt60cutrxx_power_mode_t power_mode = DEEP_SLEEP_MODE;
+    bool deep_sleep_after_calibration = true;
+    result = xensiv_bgt60cutrxx_platform_init(&sensor, &mcu_iface_config, register_list, ARRAY_SIZE(
+                                                  register_list), power_mode, deep_sleep_after_calibration);
     if (XENSIV_BGT60CUTRXX_STATUS_OK != result)
     {
-        printf("Error initializing radar sensor\n");
+        protocol_print_error("Error initializing radar sensor");
         CY_ASSERT(0);
         return 1;
     }
-    printf("Radar sensor is initialized\n\r");
+    protocol_print_info("Radar sensor is initialized");
 
     result = xensiv_bgt60cutrxx_platform_irq_init(&sensor, &mcu_iface_config, &xensiv_bgt60cutrxx_irq_handler, NULL);
     if (XENSIV_BGT60CUTRXX_STATUS_OK != result)
     {
-        printf("Error initializing radar IRQ handler\n");
+        protocol_print_error("Error initializing radar IRQ handler");
         CY_ASSERT(0);
         return 1;
     }
-    printf("Radar IRQ handler for clutter localization and clustering events is enabled\n\r");
+    protocol_print_info("Radar IRQ handler for clutter localization and clustering events is enabled");
+
+    protocol_set_app_info(USE_CASE_NAME, VERSION, VERSION_BUILD);
+    protocol_set_sensor_info("BGT60CUTR13B", VERSION, false,
+                             sensor.dev.clk_freq_xtal == BGT60CUTRXX_CLK_80MHZ ? 80.0f : 40.0f);
+    protocol_set_zone_config(get_zone_config(RD_RANGE_RESOLUTION_M, RD_SAMPLES_PER_CHIRP, 16));
 
     // Radar Motion Detection initialization
     const float rd_velocity_grid[] = RD_VELOCITY_GRID_MPS;
@@ -346,37 +350,50 @@ int main(void)
                                          );
     if (XENSIV_BGT60CUTRXX_STATUS_OK != result)
     {
-        printf("Radar Motion Detection initialization failed\n");
+        protocol_print_error("Radar Motion Detection initialization failed");
         CY_ASSERT(0);
         return 1;
     }
-    printf("Radar Motion Detection is initialized\n\r");
+    protocol_print_info("Radar Motion Detection is initialized");
 
     // Clutter Localization initialization
     static clutter_localization_config_t clutter_localization_config =
     {
+        // expectation: if any range zone masking required by default, this is expected to configure below. Priority is
+        // given to the values set below not from register list
+        /*.default_exclusion_zones =
+           {
+            .MD_ZONE_EXCL0 = 0x0000000f,
+            .MD_ZONE_EXCL1 = 0x00000000,
+            .MD_ZONE_EXCL2 = 0x00000000,
+            .MD_ZONE_EXCL3 = 0x00000000,
+            .MD_ZONE_CTRL  = 0x00000001
+           },*/
         .doppler_gating_speed_mps             = 0.25,
         .increment_count                      = 2,
         .decrement_count                      = 1,
         .saturation_limit                     = 100,
-        .settings_threshold                   = 20,
-        .priority_h_plane                     = false,
+        .settings_threshold                   = 10,
+        .priority_h_plane                     = false, // based on default_exclusion_zones configured above this
+                                                       // attribute is overwritten in the clutter_localization_init()
         .num_neighboring_zones                = 1,
-        .period_ticks                         = 300,
+        .period_ticks                         = 150,
         .max_duration_ticks                   = 100,
         .auto_masking_active                  = true,
-        .deactivation_counter_threshold_ticks = 1000,
+        .deactivation_counter_threshold_ticks = 500,
         .range_max                            = RD_RANGE_RESOLUTION_M * RD_SAMPLES_PER_CHIRP / 2.0f
     };
 
-    result = clutter_localization_init(&clutter_localization, &clutter_localization_config);
+
+
+    result = clutter_localization_init(&motion_detection, &clutter_localization, &clutter_localization_config);
     if (XENSIV_BGT60CUTRXX_STATUS_OK != result)
     {
-        printf("clutter localization init failed\n");
+        protocol_print_error("Clutter localization init failed");
         CY_ASSERT(0);
         return 1;
     }
-    printf("Radar Clutter Localization is initialized\n\r");
+    protocol_print_info("Radar Clutter Localization is initialized");
 
     // Clustering initialization
     clustering_settings_t clustering_config =
@@ -385,18 +402,18 @@ int main(void)
         .min_range_m                     = 0.5f,
         .static_check_frame_count        = 5,
         .cluster_clear_counter_threshold = 100,
-        .dbscan_eps                      = 1.0f,
+        .dbscan_eps_m                    = 1.0f,
         .dbscan_min_samples              = 5
     };
 
     result = clustering_init(&clustering, &clustering_config);
     if (XENSIV_BGT60CUTRXX_STATUS_OK != result)
     {
-        printf("clustering init failed\n");
+        protocol_print_error("Clustering init failed");
         CY_ASSERT(0);
         return 1;
     }
-    printf("Radar Clustering is initialized\n\r");
+    protocol_print_info("Radar Clustering is initialized");
 
     radar_event_irq = false;
     uint32_t irq_status = 0;
@@ -410,11 +427,14 @@ int main(void)
 
     while (true)
     {
+        static uint32_t counter = 0;
+
+        protocol_handler(counter);
+
         if (radar_event_irq)
         {
             //clear internal interrupt flag
             radar_event_irq = false;
-            static uint32_t counter = 0;
 
             // first process the data
 
@@ -424,7 +444,7 @@ int main(void)
             motion_detection_elapsed_us = timer_get_elapsed_us();
             if (result != XENSIV_BGT60CUTRXX_STATUS_OK)
             {
-                printf("Motion Detection process error: %ld\n", result);
+                protocol_print_error("Motion Detection process error: %" PRId32, result);
                 CY_ASSERT(0);
                 return 1;
             }
@@ -437,7 +457,7 @@ int main(void)
                 clutter_localization_elapsed_us = timer_get_elapsed_us();
                 if (result != XENSIV_BGT60CUTRXX_STATUS_OK)
                 {
-                    printf("Clutter localization process error: %ld\n", result);
+                    protocol_print_error("Clutter localization process error: %" PRId32, result);
                     CY_ASSERT(0);
                     return 1;
                 }
@@ -451,7 +471,7 @@ int main(void)
                 clustering_elapsed_us = timer_get_elapsed_us();
                 if (result < 0)
                 {
-                    printf("Clustering process error: %ld\n", result);
+                    protocol_print_error("Clustering process error: %" PRId32, result);
                     CY_ASSERT(0);
                     return 1;
                 }
@@ -460,14 +480,16 @@ int main(void)
             // Print the detections
             if (clustering_active)
             {
-                if (motion_detection.seq2_done || clustering.ulp_seq_done_flag)
+                // print detections after RD sequence or after ULP sequence in case of clustering
+                if (motion_detection.seq2_done ||
+                    (motion_detection.seq1_done && clustering.ulp_seq_done_flag))
                 {
-                    print_detections(&motion_detection, counter);
+                    print_detections(&motion_detection, counter, true);
                 }
             }
             else
             {
-                print_detections(&motion_detection, counter);
+                print_detections(&motion_detection, counter, true);
             }
 
             // Print the clutter zones, if they have been updated
@@ -477,11 +499,12 @@ int main(void)
             }
 
             // Print clustering results
-            if (clustering_active && !motion_detection.seq2_done)
+            if (clustering_active)
             {
-                if (clustering.ulp_seq_done_flag)
+                if (motion_detection.seq1_done && clustering.ulp_seq_done_flag)
                 {
-                    print_clustering_results(&clustering, counter);
+                    // print clustering results after ULP sequence
+                    print_clustering_results(&clustering, counter, true);
                 }
             }
 
