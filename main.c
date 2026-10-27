@@ -324,7 +324,6 @@ int main(void)
     protocol_set_app_info(USE_CASE_NAME, VERSION, VERSION_BUILD);
     protocol_set_sensor_info("BGT60CUTR13B", VERSION, false,
                              sensor.dev.clk_freq_xtal == BGT60CUTRXX_CLK_80MHZ ? 80.0f : 40.0f);
-    protocol_set_zone_config(get_zone_config(RD_RANGE_RESOLUTION_M, RD_SAMPLES_PER_CHIRP, 16));
 
     // Radar Motion Detection initialization
     const float rd_velocity_grid[] = RD_VELOCITY_GRID_MPS;
@@ -363,7 +362,7 @@ int main(void)
         // given to the values set below not from register list
         /*.default_exclusion_zones =
            {
-            .MD_ZONE_EXCL0 = 0x0000000f,
+            .MD_ZONE_EXCL0 = 0x00000000,
             .MD_ZONE_EXCL1 = 0x00000000,
             .MD_ZONE_EXCL2 = 0x00000000,
             .MD_ZONE_EXCL3 = 0x00000000,
@@ -394,6 +393,8 @@ int main(void)
         return 1;
     }
     protocol_print_info("Radar Clutter Localization is initialized");
+    protocol_set_zone_config(get_zone_config(RD_RANGE_RESOLUTION_M, RD_SAMPLES_PER_CHIRP, 16));
+    protocol_set_clutter_info(&clutter_localization);
 
     // Clustering initialization
     clustering_settings_t clustering_config =

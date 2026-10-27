@@ -11,6 +11,17 @@ This code example demonstrates the use of the clutter localization and clusterin
 
 ## What's Changed?
 
+### 1.1.7
+
+#### Add
+- `RD_MAX_RANGE_M`, `RD_MAX_VELOCITY_MPS`, `RD_RX_ANTENNAS_MASK` and their `ULP_` counterparts in `presence_detection_localization.h` and its Japan variant, so the instrumental range, the unambiguous velocity and the active receive antennas are available to the application without recomputing them
+
+#### Change
+- Radar configurations regenerated with `ifx_smartar_hal` v2.4.7, which corrects the Doppler velocity grid and the burst repetition times of the range-Doppler and ultra-low-power sequences
+
+#### Fixed
+- ADC calibration no longer leaves `SEQ3_DONE` latched in `IR_STAT`; the sensor driver clears it through `IR_CLEAR` once calibration has completed
+
 ### 1.1.0 (public release)
 
 #### Add
